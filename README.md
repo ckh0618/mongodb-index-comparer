@@ -16,7 +16,7 @@ This program compares the indexes and document counts of collections between two
 
 ### Prerequisites
 
-- Go 1.18 or higher.
+- Go 1.26 or higher.
 - Access to the source and target MongoDB instances.
 
 ### Building the Program

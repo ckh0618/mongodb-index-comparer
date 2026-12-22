@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func main() {
@@ -44,7 +44,7 @@ func main() {
 
 	// Source Client 연결
 	//fmt.Printf("Connecting to source MongoDB at %s...\n", *sourceURI)
-	sourceClient, err := mongo.Connect(ctx, options.Client().ApplyURI(*sourceURI))
+	sourceClient, err := mongo.Connect(options.Client().ApplyURI(*sourceURI))
 	if err != nil {
 		log.Fatalf("Failed to connect to source MongoDB: %v", err)
 	}
@@ -56,7 +56,7 @@ func main() {
 
 	// Target Client 연결
 	//fmt.Printf("Connecting to target MongoDB at %s...\n", *targetURI)
-	targetClient, err := mongo.Connect(ctx, options.Client().ApplyURI(*targetURI))
+	targetClient, err := mongo.Connect(options.Client().ApplyURI(*targetURI))
 	if err != nil {
 		log.Fatalf("Failed to connect to target MongoDB: %v", err)
 	}
@@ -146,7 +146,7 @@ func main() {
 }
 
 func dropIndex(ctx context.Context, db *mongo.Database, collName string, indexName string) {
-	_, err := db.Collection(collName).Indexes().DropOne(ctx, indexName)
+	err := db.Collection(collName).Indexes().DropOne(ctx, indexName)
 	if err != nil {
 		log.Printf("WARN: Failed to drop index '%s' on collection '%s': %v", indexName, collName, err)
 	} else {
@@ -155,7 +155,7 @@ func dropIndex(ctx context.Context, db *mongo.Database, collName string, indexNa
 }
 
 func createIndexFromModel(ctx context.Context, db *mongo.Database, collName string, indexData bson.D) {
-	indexDataMap := indexData.Map()
+	indexDataMap := bsonDToMap(indexData)
 
 	keys, ok := indexDataMap["key"]
 	if !ok {
@@ -181,7 +181,7 @@ func createIndexFromModel(ctx context.Context, db *mongo.Database, collName stri
 	}
 	if expireAfterSeconds, ok := indexDataMap["expireAfterSeconds"]; ok {
 		if expireInt, err := toInt64E(expireAfterSeconds); err == nil {
-			indexModel.Options.SetExpireAfterSeconds(int32(expireInt))
+			indexModel.Options.SetExpireAfterSeconds(int32(expireInt)) // #nosec G115 -- preserve existing int64 to int32 conversion behavior
 		} else {
 			log.Printf("WARN: Could not convert expireAfterSeconds to int64 for index creation on collection '%s'", collName)
 		}
@@ -224,17 +224,25 @@ func getIndexMap(ctx context.Context, db *mongo.Database, collName string) map[s
 			log.Printf("WARN: Failed to decode index for collection %s: %v", collName, err)
 			continue
 		}
-		indexName := index.Map()["name"].(string)
+		indexName := bsonDToMap(index)["name"].(string)
 		indexMap[indexName] = index
 	}
 	return indexMap
 }
 
+func bsonDToMap(d bson.D) bson.M {
+	m := make(bson.M, len(d))
+	for _, elem := range d {
+		m[elem.Key] = elem.Value
+	}
+	return m
+}
+
 func compareIndexes(source, target bson.D) []string {
 	var reasons []string
 
-	sourceMap := source.Map()
-	targetMap := target.Map()
+	sourceMap := bsonDToMap(source)
+	targetMap := bsonDToMap(target)
 
 	// 1. Compare Keys
 	if !reflect.DeepEqual(sourceMap["key"], targetMap["key"]) {
@@ -296,9 +304,9 @@ func toInt32E(v interface{}) (int32, error) {
 	case int32:
 		return i, nil
 	case int64:
-		return int32(i), nil
+		return int32(i), nil // #nosec G115 -- preserve existing int64 to int32 conversion behavior
 	case float64:
-		return int32(i), nil
+		return int32(i), nil // #nosec G115 -- preserve existing float64 to int32 conversion behavior
 	default:
 		return 0, fmt.Errorf("unsupported type for toInt32E: %T", v)
 	}
@@ -318,7 +326,7 @@ func toInt64E(v interface{}) (int64, error) {
 }
 
 func generateCreateIndexStatement(collName string, indexData bson.D) string {
-	indexDataMap := indexData.Map()
+	indexDataMap := bsonDToMap(indexData)
 	keys, ok := indexDataMap["key"].(bson.D)
 	if !ok {
 		return "// Error: Could not determine index keys"

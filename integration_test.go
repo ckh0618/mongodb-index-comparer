@@ -106,6 +106,17 @@ func runMainCapture(t *testing.T, args ...string) string {
 	return buf.String()
 }
 
+func TestBinaryNotTrackedByGit(t *testing.T) {
+	cmd := exec.Command("git", "ls-files", "--", "mongodb-index-comparer")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("failed to run git ls-files: %v\n%s", err, out)
+	}
+	if tracked := strings.TrimSpace(string(out)); tracked != "" {
+		t.Fatalf("built binary must not be tracked by git, found tracked path: %s", tracked)
+	}
+}
+
 func TestMainComparisonAndOutputBranches(t *testing.T) {
 	uri := startTestMongo(t)
 	ctx := context.Background()
